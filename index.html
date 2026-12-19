@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>留言板原型（隱藏開發者模式）</title>
+  <style>
+    :root { --bg:#f5f6f8; --card:#fff; --text:#1f2937; --muted:#6b7280; --primary:#2563eb; --danger:#dc2626; --border:#e5e7eb; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",sans-serif; background:var(--bg); color:var(--text); }
+    header { background:#111827; color:#fff; padding:14px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    header h1 { margin:0; font-size:18px; }
+    .container { max-width:860px; margin:20px auto; padding:0 16px 40px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:14px; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .between { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+    input, textarea { font:inherit; padding:8px 10px; border:1px solid var(--border); border-radius:8px; width:100%; }
+    textarea { min-height:80px; resize:vertical; }
+    button { font:inherit; padding:7px 12px; border:none; border-radius:8px; cursor:pointer; background:var(--primary); color:#fff; }
+    button.secondary { background:#e5e7eb; color:#111827; }
+    button.danger { background:var(--danger); }
+    button.ghost { background:transparent; color:var(--primary); border:1px solid var(--primary); }
+    button.active { background:#111827; color:#fff; }
+    .muted { color:var(--muted); font-size:13px; }
+    .badge { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; background:#dbeafe; color:#1d4ed8; font-weight:600; }
+    .badge.hot { background:#fef3c7; color:#b45309; }
+    .badge.hidden { background:#fee2e2; color:#b91c1c; }
+    .post { border:1px solid var(--border); border-radius:10px; padding:14px; margin-top:12px; background:#fff; }
+    .reply { margin-left:22px; margin-top:8px; padding:10px; background:#f9fafb; border-left:3px solid #cbd5e1; border-radius:6px; }
+    .err { color:var(--danger); font-size:13px; margin-top:6px; }
+    .ok { color:#059669; font-size:13px; margin-top:6px; }
+    .stats { font-size:13px; background:#eef2ff; color:#3730a3; padding:10px 12px; border-radius:8px; margin-bottom:12px; }
+    .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:16px; z-index:50; }
+    .modal { background:#fff; border-radius:12px; max-width:780px; width:100%; max-height:86vh; overflow:auto; padding:18px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
+    th, td { border:1px solid var(--border); padding:6px 8px; text-align:left; vertical-align:top; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>留言板原型（登入版）</h1>
+  <div class="row">
+    <span id="userLabel" class="muted" style="color:#d1d5db"></span>
+    <button id="btnAdmin" class="secondary" style="display:none">開發者管理</button>
+    <button id="btnLogout" class="danger" style="display:none">登出</button>
+  </div>
+</header>
+
+<div class="container">
+  <!-- 登入 / 註冊 -->
+  <section id="authCard" class="card">
+    <h2 style="margin-top:0;font-size:17px">登入或註冊</h2>
+    <p class="muted" style="margin-top:0">預設帳號：<b>demo</b> / <b>demo123</b>（登入名將顯示於留言上）</p>
+    <div class="row">
+      <div style="flex:1;min-width:160px"><input id="authUser" placeholder="用戶名" /></div>
+      <div style="flex:1;min-width:160px"><input id="authPass" type="password" placeholder="密碼" /></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnLogin">登入</button>
+      <button id="btnRegister" class="secondary">註冊新帳號</button>
+    </div>
+    <div id="authMsg" class="err"></div>
+  </section>
+
+  <!-- 主功能區 -->
+  <main id="appArea" style="display:none">
+    <section class="card">
+      <h2 style="margin:0 0 8px;font-size:17px">發表主留言</h2>
+      <textarea id="postInput" maxlength="600" placeholder="輸入內容（最多 600 字）..."></textarea>
+      <div class="between" style="margin-top:8px">
+        <span id="charCount" class="muted">0 / 600</span>
+        <button id="btnPost">送出留言</button>
+      </div>
+      <div class="muted" style="margin-top:6px">防洗版限制：主留言每分鐘最多 1 次、每 30 分鐘最多 6 次；回覆每分鐘最多 2 次。</div>
+      <div id="postMsg" class="err"></div>
+    </section>
+
+    <section class="card">
+      <div class="between">
+        <div class="row">
+          <button id="tabAll" class="active">全部（最新 100 則＋熱門前 30 不計上限）</button>
+          <button id="tabHot" class="secondary">熱門（依讚數排序）</button>
+        </div>
+        <button id="btnSeed" class="ghost">測試：產生 115 則資料</button>
+      </div>
+      <div id="limitInfo" class="stats" style="margin-top:10px"></div>
+      <div id="postList"></div>
+    </section>
+  </main>
+</div>
+
+<!-- 開發者管理面板 -->
+<div id="adminModal" class="modal-bg">
+  <div class="modal">
+    <div class="between">
+      <h2 style="margin:0;font-size:18px">開發者管理面板</h2>
+      <button id="closeAdmin" class="secondary">關閉</button>
+    </div>
+    <div id="adminAuth">
+      <p class="muted">請輸入管理密碼（預設 <b>admin123</b>，密碼不會保存在瀏覽器）</p>
+      <div class="row">
+        <input id="adminPassInput" type="password" placeholder="管理密碼" style="max-width:260px" />
+        <button id="btnAdminLogin">進入面板</button>
+      </div>
+      <div id="adminAuthMsg" class="err"></div>
+    </div>
+    <div id="adminContent" style="display:none;margin-top:12px">
+      <div class="between">
+        <div id="adminStats" class="muted"></div>
+        <div class="row">
+          <button id="btnExport" class="ghost">匯出 JSON</button>
+          <button id="btnResetAll" class="danger">清空重置</button>
+        </div>
+      </div>
+      <div id="adminTableWrap"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const KEY = 'msg_board_proto_v5';
+const ADMIN_PASS = 'admin123';
+let currentUser = null;
+let sortMode = 'all';
+let likedIds = JSON.parse(localStorage.getItem('liked_ids_v5') || '[]');
+
+function loadDB() {
+  const raw = localStorage.getItem(KEY);
+  if (raw) {
+    const db = JSON.parse(raw);
+    if (!db.postRateLog) db.postRateLog = [];
+    if (!db.replyRateLog) db.replyRateLog = [];
+    return db;
+  }
+  const init = {
+    users: { demo: 'demo123' },
+    posts: [],
+    postRateLog: [],
+    replyRateLog: []
+  };
+  localStorage.setItem(KEY, JSON.stringify(init));
+  return init;
+}
+function saveDB(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
+function nowStr(ts) { return new Date(ts).toLocaleString('zh-Hant'); }
+function normName(s) { return s.trim().toLowerCase().replace(/\s+/g, ''); }
+function similarity(a, b) {
+  const s1 = a.replace(/\s+/g, ''), s2 = b.replace(/\s+/g, '');
+  if (!s1.length || !s2.length) return 0;
+  const set1 = new Set(s1.split('')), set2 = new Set(s2.split(''));
+  let inter = 0; set1.forEach(c => { if (set2.has(c)) inter++; });
+  return inter / Math.max(set1.size, set2.size);
+}
+function envInfo() {
+  return {
+    ua: navigator.userAgent,
+    platform: navigator.platform || '未知',
+    ip: '前端模擬(127.0.0.1)'
+  };
+}
+
+function checkPostRate(db) {
+  const now = Date.now();
+  db.postRateLog = db.postRateLog.filter(t => now - t < 1800000);
+  const minCount = db.postRateLog.filter(t => now - t < 60000).length;
+  if (minCount >= 1) return '主留言過於頻繁：每分鐘最多 1 次，已保留輸入內容。';
+  if (db.postRateLog.length >= 6) return '主留言過於頻繁：每半小時最多 6 次，已保留輸入內容。';
+  db.postRateLog.push(now);
+  return null;
+}
+
+function checkReplyRate(db) {
+  const now = Date.now();
+  db.replyRateLog = db.replyRateLog.filter(t => now - t < 60000);
+  if (db.replyRateLog.length >= 2) return '回覆過於頻繁：每分鐘最多 2 次，已保留輸入內容。';
+  db.replyRateLog.push(now);
+  return null;
+}
+
+function cleanupAndCheckDup(db, content) {
+  const now = Date.now();
+  db.posts = db.posts.filter(p => !(p.hiddenReason === 'dup' && p.replies.length === 0 && p.reports.length === 0));
+  const cleanLen = content.replace(/\s+/g, '').length;
+  if (cleanLen < 20) return false;
+  for (const p of db.posts) {
+    if (!p.hidden && now - p.createdAt <= 300000 && similarity(p.content, content) >= 0.7) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getVisibleLists(db) {
+  const active = db.posts.filter(p => !p.hidden);
+  const hotSorted = [...active].sort((a, b) => (b.likes - a.likes) || (b.createdAt - a.createdAt));
+  const top30Hot = hotSorted.slice(0, 30);
+  const top30Ids = new Set(top30Hot.map(p => p.id));
+
+  if (sortMode === 'hot') {
+    const rest = hotSorted.slice(30, 130);
+    return {
+      items: [...top30Hot, ...rest],
+      top30Ids,
+      hiddenByCap: Math.max(0, active.length - 130),
+      totalActive: active.length
+    };
+  }
+
+  const newestSorted = [...active].sort((a, b) => b.createdAt - a.createdAt);
+  const nonTop30 = newestSorted.filter(p => !top30Ids.has(p.id));
+  const keptNonTop30 = nonTop30.slice(0, 100);
+  const keptIds = new Set([...top30Ids, ...keptNonTop30.map(p => p.id)]);
+  const combined = newestSorted.filter(p => keptIds.has(p.id));
+  return {
+    items: combined,
+    top30Ids,
+    hiddenByCap: Math.max(0, nonTop30.length - 100),
+    totalActive: active.length
+  };
+}
+
+function render() {
+  const db = loadDB();
+  const { items, top30Ids, hiddenByCap, totalActive } = getVisibleLists(db);
+  document.getElementById('limitInfo').innerHTML =
+    `公開有效主留言：<b>${totalActive}</b> 則｜目前顯示：<b>${items.length}</b> 則（熱門前 <b>${Math.min(30, totalActive)}</b> 名不計入 100 則上限）｜超出上限已隱藏：<b>${hiddenByCap}</b> 則`;
+
+  const list = document.getElementById('postList');
+  if (!items.length) {
+    list.innerHTML = '<p class="muted" style="margin-top:12px">目前尚無公開留言。</p>';
+    return;
+  }
+  list.innerHTML = items.map(p => {
+    const isHot = top30Ids.has(p.id);
+    const liked = likedIds.includes(p.id);
+    return `
+      <article class="post">
+        <div class="between">
+          <div>
+            <strong>${escapeHtml(p.author)}</strong>
+            <span class="muted">・${nowStr(p.createdAt)}</span>
+            ${isHot ? '<span class="badge hot">熱門前 30</span>' : ''}
+          </div>
+          <div class="row">
+            <button class="secondary" onclick="likePost('${p.id}')" ${liked ? 'disabled' : ''}>👍 ${p.likes}</button>
+            <button class="ghost" onclick="reportItem('${p.id}', null)">舉報 (${p.reports.length}/5)</button>
+          </div>
+        </div>
+        <p style="white-space:pre-wrap;margin:10px 0">${escapeHtml(p.content)}</p>
+        <div>
+          ${p.replies.filter(r => !r.hidden).map(r => `
+            <div class="reply">
+              <div class="between">
+                <div><strong>${escapeHtml(r.author)}</strong> <span class="muted">・${nowStr(r.createdAt)}</span></div>
+                <button class="ghost" style="padding:3px 8px;font-size:12px" onclick="reportItem('${p.id}', '${r.id}')">舉報 (${r.reports.length}/5)</button>
+              </div>
+              <div style="margin-top:4px;white-space:pre-wrap">${escapeHtml(r.content)}</div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="row" style="margin-top:10px">
+          <input id="rep_${p.id}" maxlength="600" placeholder="新增回覆（最多 600 字，每分鐘限 2 次）" style="flex:1" />
+          <button class="secondary" onclick="addReply('${p.id}')">回覆</button>
+        </div>
+      </article>`;
+  }).join('');
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+window.likePost = (id) => {
+  if (likedIds.includes(id)) return;
+  const db = loadDB();
+  const p = db.posts.find(x => x.id === id);
+  if (!p) return;
+  p.likes++;
+  likedIds.push(id);
+  localStorage.setItem('liked_ids_v5', JSON.stringify(likedIds));
+  saveDB(db);
+  render();
+};
+
+window.addReply = (postId) => {
+  const inp = document.getElementById('rep_' + postId);
+  const content = inp.value.trim();
+  if (!content) return;
+  const db = loadDB();
+  const err = checkReplyRate(db);
+  if (err) { alert(err); return; }
+  const p = db.posts.find(x => x.id === postId);
+  if (!p) return;
+  p.replies.push({
+    id: 'r_' + Date.now() + Math.random().toString(36).slice(2, 6),
+    author: currentUser,
+    content,
+    createdAt: Date.now(),
+    reports: [],
+    hidden: false,
+    env: envInfo()
+  });
+  saveDB(db);
+  inp.value = '';
+  render();
+};
+
+window.reportItem = (postId, replyId) => {
+  const name = prompt('請輸入您的姓名（不核實身分，同一姓名只計 1 次）：');
+  if (!name || !name.trim()) return;
+  const key = normName(name);
+  const db = loadDB();
+  const p = db.posts.find(x => x.id === postId);
+  if (!p) return;
+  const target = replyId ? p.replies.find(r => r.id === replyId) : p;
+  if (!target) return;
+  if (!target.reports.includes(key)) {
+    target.reports.push(key);
+    if (target.reports.length >= 5) {
+      target.hidden = true;
+      target.hiddenReason = 'report';
+    }
+    saveDB(db);
+    render();
+  }
+};
+
+document.getElementById('postInput').oninput = (e) => {
+  document.getElementById('charCount').textContent = `${e.target.value.length} / 600`;
+};
+
+document.getElementById('btnPost').onclick = () => {
+  const el = document.getElementById('postInput');
+  const msg = document.getElementById('postMsg');
+  const content = el.value.trim();
+  if (!content) { msg.className = 'err'; msg.textContent = '請輸入內容。'; return; }
+  const db = loadDB();
+  const err = checkPostRate(db);
+  if (err) { msg.className = 'err'; msg.textContent = err; return; }
+  const isDup = cleanupAndCheckDup(db, content);
+  db.posts.unshift({
+    id: 'p_' + Date.now() + Math.random().toString(36).slice(2, 6),
+    author: currentUser,
+    content,
+    createdAt: Date.now(),
+    likes: 0,
+    replies: [],
+    reports: [],
+    hidden: isDup,
+    hiddenReason: isDup ? 'dup' : null,
+    env: envInfo()
+  });
+  saveDB(db);
+  el.value = '';
+  document.getElementById('charCount').textContent = '0 / 600';
+  msg.className = isDup ? 'err' : 'ok';
+  msg.textContent = isDup ? '偵測到 5 分鐘內相似重複內容，已自動隱藏該副本。' : '留言已發布。';
+  render();
+};
+
+document.getElementById('btnSeed').onclick = () => {
+  const db = loadDB();
+  const base = Date.now() - 120000;
+  for (let i = 1; i <= 115; i++) {
+    db.posts.push({
+      id: 'seed_' + i + '_' + Date.now(),
+      author: 'tester_' + (i % 7 + 1),
+      content: `測試主留言編號 #${i}（用於驗證 100 則後隱藏第 101 則，且熱門前 30 名不計入上限）。`,
+      createdAt: base + i * 500,
+      likes: i <= 30 ? (50 - i) : 0,
+      replies: [],
+      reports: [],
+      hidden: false,
+      hiddenReason: null,
+      env: envInfo()
+    });
+  }
+  saveDB(db);
+  render();
+};
+
+document.getElementById('tabAll').onclick = () => {
+  sortMode = 'all';
+  document.getElementById('tabAll').className = 'active';
+  document.getElementById('tabHot').className = 'secondary';
+  render();
+};
+document.getElementById('tabHot').onclick = () => {
+  sortMode = 'hot';
+  document.getElementById('tabHot').className = 'active';
+  document.getElementById('tabAll').className = 'secondary';
+  render();
+};
+
+function enterApp(user) {
+  currentUser = user;
+  document.getElementById('authCard').style.display = 'none';
+  document.getElementById('appArea').style.display = 'block';
+  document.getElementById('btnLogout').style.display = 'inline-block';
+  document.getElementById('userLabel').textContent = `已登入：${user}`;
+  render();
+}
+document.getElementById('btnLogin').onclick = () => {
+  const u = document.getElementById('authUser').value.trim();
+  const p = document.getElementById('authPass').value;
+  const db = loadDB();
+  if (db.users[u] && db.users[u] === p) {
+    document.getElementById('authMsg').textContent = '';
+    enterApp(u);
+  } else {
+    document.getElementById('authMsg').textContent = '用戶名或密碼錯誤。';
+  }
+};
+document.getElementById('btnRegister').onclick = () => {
+  const u = document.getElementById('authUser').value.trim();
+  const p = document.getElementById('authPass').value;
+  if (!u || !p) { document.getElementById('authMsg').textContent = '請輸入用戶名與密碼。'; return; }
+  const db = loadDB();
+  if (db.users[u]) { document.getElementById('authMsg').textContent = '此用戶名已存在。'; return; }
+  db.users[u] = p;
+  saveDB(db);
+  enterApp(u);
+};
+document.getElementById('btnLogout').onclick = () => {
+  currentUser = null;
+  document.getElementById('authCard').style.display = 'block';
+  document.getElementById('appArea').style.display = 'none';
+  document.getElementById('btnLogout').style.display = 'none';
+  document.getElementById('userLabel').textContent = '';
+};
+
+// 隱藏開發者模式觸發：網址帶 ?admin=1 或快捷鍵 Ctrl/Cmd + Shift + A
+function openAdminModal() {
+  document.getElementById('adminModal').style.display = 'flex';
+  document.getElementById('adminAuth').style.display = 'block';
+  document.getElementById('adminContent').style.display = 'none';
+  document.getElementById('adminPassInput').value = '';
+  document.getElementById('adminAuthMsg').textContent = '';
+  setTimeout(() => document.getElementById('adminPassInput').focus(), 20);
+}
+if (new URLSearchParams(location.search).get('admin') === '1') {
+  document.getElementById('btnAdmin').style.display = 'inline-block';
+}
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+    e.preventDefault();
+    openAdminModal();
+  }
+});
+
+document.getElementById('btnAdmin').onclick = openAdminModal;
+document.getElementById('closeAdmin').onclick = () => {
+  document.getElementById('adminModal').style.display = 'none';
+};
+document.getElementById('btnAdminLogin').onclick = () => {
+  if (document.getElementById('adminPassInput').value !== ADMIN_PASS) {
+    document.getElementById('adminAuthMsg').textContent = '密碼錯誤。';
+    return;
+  }
+  document.getElementById('adminAuth').style.display = 'none';
+  document.getElementById('adminContent').style.display = 'block';
+  renderAdmin();
+};
+function renderAdmin() {
+  const db = loadDB();
+  const hiddenCount = db.posts.filter(p => p.hidden).length;
+  document.getElementById('adminStats').textContent =
+    `總主留言：${db.posts.length}｜隱藏中：${hiddenCount}｜帳號數：${Object.keys(db.users).length}`;
+  document.getElementById('adminTableWrap').innerHTML = `
+    <table>
+      <thead><tr><th>作者</th><th>內容</th><th>讚</th><th>舉報</th><th>狀態</th><th>操作</th></tr></thead>
+      <tbody>
+        ${db.posts.slice(0, 150).map(p => `
+          <tr>
+            <td>${escapeHtml(p.author)}</td>
+            <td>${escapeHtml(p.content.slice(0, 40))}${p.content.length > 40 ? '...' : ''}</td>
+            <td>${p.likes}</td>
+            <td>${p.reports.length}</td>
+            <td>${p.hidden ? `<span class="badge hidden">${p.hiddenReason === 'dup' ? '重複隱藏' : '舉報隱藏'}</span>` : '公開'}</td>
+            <td>
+              ${p.hidden ? `<button class="secondary" onclick="adminRestore('${p.id}')">恢復</button>` : ''}
+              <button class="danger" onclick="adminDel('${p.id}')">刪除</button>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>`;
+}
+window.adminRestore = (id) => {
+  const db = loadDB();
+  const p = db.posts.find(x => x.id === id);
+  if (p) { p.hidden = false; p.hiddenReason = null; p.reports = []; saveDB(db); renderAdmin(); render(); }
+};
+window.adminDel = (id) => {
+  const db = loadDB();
+  db.posts = db.posts.filter(x => x.id !== id);
+  saveDB(db); renderAdmin(); render();
+};
+document.getElementById('btnExport').onclick = () => {
+  const blob = new Blob([JSON.stringify(loadDB(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'board_export.json';
+  a.click();
+};
+document.getElementById('btnResetAll').onclick = () => {
+  if (!confirm('確定清空所有資料？')) return;
+  localStorage.removeItem(KEY);
+  localStorage.removeItem('liked_ids_v5');
+  likedIds = [];
+  renderAdmin();
+  if (currentUser) render();
+};
+</script>
+</body>
+</html>
